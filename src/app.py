@@ -26,7 +26,7 @@ from dbus_next.message import Message
 from yawns_notifications import BaseYawn, YawnType, CornerYawn, CenterYawn, MediaYawn
 from yawns_manager import NotificationManager
 
-VERSION = "yawns v1.3.1"
+VERSION = "yawns v1.3.2"
 
 try:
     import setproctitle
