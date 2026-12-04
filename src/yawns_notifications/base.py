@@ -324,6 +324,8 @@ class BaseYawn(QWidget):
             and self.info_dict["actions"]
             and self.config.get("show_buttons", "false") == "true"
         ):
+            self.buttons_container.setMinimumSize(0, 0)
+            self.buttons_container.setMaximumSize(100000, 100000)
             actions = self.info_dict["actions"]
             for action_index in range(1, len(actions), 2):
                 action_text = actions[action_index]
@@ -514,6 +516,16 @@ class BaseYawn(QWidget):
 
     def next_update_position(self):
         pass
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # Layout changes (e.g. action buttons appearing after a replacement)
+        # only resize the window once Qt processes the layout request, which
+        # happens after update_content() has already moved the yawn. Re-apply
+        # the position whenever the size actually changes so the yawn stays
+        # anchored correctly.
+        if self.isVisible():
+            self.update_position()
 
     def move_to(self, x, y):
         """
