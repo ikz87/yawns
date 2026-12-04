@@ -221,8 +221,52 @@ class BaseYawn(QWidget):
 
         self.main_layout.addWidget(self.bar)
         self.main_layout.addWidget(self.buttons_container, stretch=1)
+
+        # Thin bar that depletes as the notification's close timer runs out.
+        # Only corner and media yawns use this layout, so center yawns don't
+        # get one. Styling is done through #<YawnClass>TimerBar in the QSS.
+        self.timer_bar = QProgressBar()
+        self.timer_bar.setObjectName(self.yawn_class + "TimerBar")
+        self.timer_bar.setTextVisible(False)
+        self.timer_bar.setRange(0, 100)
+        self.timer_bar.setValue(100)
+        self.main_layout.insertWidget(0, self.timer_bar)
+
+        self.timer_bar_timer = QTimer(self)
+        self.timer_bar_timer.setInterval(50)
+        self.timer_bar_timer.timeout.connect(self._update_timer_bar)
+
         self.upper_layout.addLayout(self.icon_layout)
         self.upper_layout.addWidget(self.text_container, stretch=1)
+
+    def _start_timer_bar(self, timeout):
+        """
+        Resets the timer bar to full and starts depleting it.
+        """
+        self.timer_bar.setRange(0, max(1, int(timeout)))
+        self.timer_bar.setValue(max(1, int(timeout)))
+        self.timer_bar.setVisible(True)
+        self.timer_bar_timer.start()
+        # Keep clones on other monitors in sync.
+        for clone in self.clones:
+            if hasattr(clone, "timer_bar"):
+                clone.timer_bar.setRange(
+                    self.timer_bar.minimum(), self.timer_bar.maximum()
+                )
+                clone.timer_bar.setValue(self.timer_bar.value())
+
+    def _update_timer_bar(self):
+        """
+        Deplete the timer bar according to the close timer's remaining time.
+        """
+        if self.timer is None or not self.timer.isActive():
+            return
+        remaining = max(0, self.timer.remainingTime())
+        self.timer_bar.setValue(remaining)
+        for clone in self.clones:
+            if hasattr(clone, "timer_bar"):
+                clone.timer_bar.setMaximum(self.timer_bar.maximum())
+                clone.timer_bar.setValue(remaining)
 
     def restart_timer(self):
         """
@@ -245,6 +289,8 @@ class BaseYawn(QWidget):
             # restarted with a full interval once the pointer leaves.
             return
         self.timer.start()
+        if hasattr(self, "timer_bar"):
+            self._start_timer_bar(timeout)
 
     def _timer_owner(self):
         """
@@ -262,6 +308,8 @@ class BaseYawn(QWidget):
         if owner.timer is not None and owner.timer.isActive():
             owner.timer.stop()
             owner._hover_paused = True
+            if getattr(owner, "timer_bar_timer", None) is not None:
+                owner.timer_bar_timer.stop()
 
     def leaveEvent(self, event):
         super().leaveEvent(event)

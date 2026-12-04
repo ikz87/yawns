@@ -157,8 +157,8 @@ class MediaYawn(BaseYawn):
         self.media_controls_container.setSizePolicy(
             QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
         )
-        self.main_layout.insertWidget(0, self.header_label)
-        self.main_layout.insertWidget(3, self.media_controls_container)
+        self.main_layout.insertWidget(1, self.header_label)
+        self.main_layout.insertWidget(4, self.media_controls_container)
 
     def _create_clone(self, screen):
         return MediaYawn(

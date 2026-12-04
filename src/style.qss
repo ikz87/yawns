@@ -232,3 +232,20 @@
     margin-bottom: 3px;
     border: 2px solid @text;
 }
+
+/* Close-timer bars for corner and media yawns. The filled chunk shrinks as
+ * the notification's timeout runs out. Style each one independently with
+ * #CornerYawnTimerBar / #MediaYawnTimerBar, or hide it with height: 0px. */
+#CornerYawnTimerBar, #MediaYawnTimerBar {
+    min-height: 2px;
+    max-height: 2px;
+    border: none;
+    border-radius: 0;
+    margin-bottom: 10px;
+    background-color: @surface;
+}
+
+#CornerYawnTimerBar::chunk, #MediaYawnTimerBar::chunk {
+    border-radius: 0;
+    background-color: @text;
+}
