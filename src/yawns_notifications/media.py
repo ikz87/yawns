@@ -12,6 +12,8 @@ from PyQt6.QtGui import QPainter, QPainterPath, QPixmap
 from yawns_notifications.base import BaseYawn
 
 class MediaYawn(BaseYawn):
+    pause_timer_on_hover = True
+
     def __init__(
         self,
         app,

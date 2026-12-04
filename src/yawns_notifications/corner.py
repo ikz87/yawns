@@ -1,6 +1,8 @@
 from yawns_notifications.base import BaseYawn
 
 class CornerYawn(BaseYawn):
+    pause_timer_on_hover = True
+
     def __init__(
         self,
         app,

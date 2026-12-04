@@ -24,6 +24,10 @@ class BaseYawn(QWidget):
 
     yawn_activated = pyqtSignal(int)
 
+    # Corner and Media yawns pause their close timer while the pointer is over
+    # them. Center yawns keep their timer running.
+    pause_timer_on_hover = False
+
     def __init__(
         self,
         app,
@@ -68,6 +72,7 @@ class BaseYawn(QWidget):
             )
         else:
             self.timer = None
+        self._hover_paused = False
 
         urgency_struct = self.info_dict["hints"].get("urgency", None)
         self.urgency = 1
@@ -235,7 +240,39 @@ class BaseYawn(QWidget):
         ):
             timeout = int(self.info_dict["expire_timeout"])
         self.timer.setInterval(timeout)
+        if self.pause_timer_on_hover and self._hover_paused:
+            # The pointer is over the yawn, so keep the timer paused. It is
+            # restarted with a full interval once the pointer leaves.
+            return
         self.timer.start()
+
+    def _timer_owner(self):
+        """
+        Return the yawn that owns the close timer. Clones defer to their primary.
+        """
+        if self.is_clone and self.primary:
+            return self.primary
+        return self
+
+    def enterEvent(self, event):
+        super().enterEvent(event)
+        if not self.pause_timer_on_hover:
+            return
+        owner = self._timer_owner()
+        if owner.timer is not None and owner.timer.isActive():
+            owner.timer.stop()
+            owner._hover_paused = True
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        if not self.pause_timer_on_hover:
+            return
+        owner = self._timer_owner()
+        if owner._hover_paused:
+            owner._hover_paused = False
+            # Don't restart the timer on a yawn that is being closed/hidden.
+            if owner.isVisible():
+                owner.restart_timer()
 
     def update_icon(self):
         """
