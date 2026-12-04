@@ -239,14 +239,15 @@ class BaseYawn(QWidget):
         self.upper_layout.addLayout(self.icon_layout)
         self.upper_layout.addWidget(self.text_container, stretch=1)
 
-    def _start_timer_bar(self, timeout):
+    def _start_timer_bar(self, timeout, start=True):
         """
-        Resets the timer bar to full and starts depleting it.
+        Resets the timer bar to full and, unless start is False, depletes it.
         """
         self.timer_bar.setRange(0, max(1, int(timeout)))
         self.timer_bar.setValue(max(1, int(timeout)))
         self.timer_bar.setVisible(True)
-        self.timer_bar_timer.start()
+        if start:
+            self.timer_bar_timer.start()
         # Keep clones on other monitors in sync.
         for clone in self.clones:
             if hasattr(clone, "timer_bar"):
@@ -268,6 +269,18 @@ class BaseYawn(QWidget):
                 clone.timer_bar.setMaximum(self.timer_bar.maximum())
                 clone.timer_bar.setValue(remaining)
 
+    def _close_timeout(self):
+        """
+        Return the timeout (in ms) used for closing the yawn.
+        """
+        timeout = int(self.config.get("timeout", 5250))
+        if (
+            "expire_timeout" in self.info_dict
+            and int(self.info_dict["expire_timeout"]) > 0
+        ):
+            timeout = int(self.info_dict["expire_timeout"])
+        return timeout
+
     def restart_timer(self):
         """
         Starts/Restarts the timer for closing the yawn.
@@ -277,12 +290,7 @@ class BaseYawn(QWidget):
 
         if self.timer.isActive():
             self.timer.stop()
-        timeout = int(self.config.get("timeout", 5250))
-        if (
-            "expire_timeout" in self.info_dict
-            and int(self.info_dict["expire_timeout"]) > 0
-        ):
-            timeout = int(self.info_dict["expire_timeout"])
+        timeout = self._close_timeout()
         self.timer.setInterval(timeout)
         if self.pause_timer_on_hover and self._hover_paused:
             # The pointer is over the yawn, so keep the timer paused. It is
@@ -306,10 +314,16 @@ class BaseYawn(QWidget):
             return
         owner = self._timer_owner()
         if owner.timer is not None and owner.timer.isActive():
+            # Freeze the countdown at full while the pointer is over the yawn,
+            # so the timer bar visibly starts over when hovered.
+            timeout = owner._close_timeout()
             owner.timer.stop()
+            owner.timer.setInterval(timeout)
             owner._hover_paused = True
             if getattr(owner, "timer_bar_timer", None) is not None:
                 owner.timer_bar_timer.stop()
+            if hasattr(owner, "timer_bar"):
+                owner._start_timer_bar(timeout, start=False)
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
