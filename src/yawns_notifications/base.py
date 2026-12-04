@@ -233,7 +233,10 @@ class BaseYawn(QWidget):
         self.main_layout.insertWidget(0, self.timer_bar)
 
         self.timer_bar_timer = QTimer(self)
-        self.timer_bar_timer.setInterval(50)
+        # Sample at ~60 FPS so the chunk moves in single-pixel steps instead
+        # of jumping with each coarse update.
+        self.timer_bar_timer.setInterval(16)
+        self.timer_bar_timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer_bar_timer.timeout.connect(self._update_timer_bar)
 
         self.upper_layout.addLayout(self.icon_layout)
