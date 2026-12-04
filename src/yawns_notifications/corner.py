@@ -2,6 +2,7 @@ from yawns_notifications.base import BaseYawn
 
 class CornerYawn(BaseYawn):
     pause_timer_on_hover = True
+    section_name = "corner"
 
     def __init__(
         self,
@@ -50,8 +51,14 @@ class CornerYawn(BaseYawn):
             _primary=self,
         )
 
-    def update_content(self):
-        self.restart_timer()
+    def apply_config(self):
+        super().apply_config()
+        self.setFixedWidth(int(self.config.get("width", 400)))
+        self.setMaximumHeight(int(self.config.get("height", 500)))
+
+    def update_content(self, restart_timer=True):
+        if restart_timer:
+            self.restart_timer()
         self.update_icon()
 
         layout_remaining_width = self.calculate_text_container_width(

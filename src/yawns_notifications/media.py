@@ -13,6 +13,7 @@ from yawns_notifications.base import BaseYawn
 
 class MediaYawn(BaseYawn):
     pause_timer_on_hover = True
+    section_name = "media"
 
     def __init__(
         self,
@@ -169,6 +170,13 @@ class MediaYawn(BaseYawn):
             _primary=self,
         )
 
+    def apply_config(self):
+        super().apply_config()
+        self.setFixedWidth(int(self.config.get("width", 400)))
+        self.setMaximumHeight(int(self.config.get("height", 500)))
+        fps = int(self.config.get("fps", 30))
+        self.icon_timer.setInterval(round(1000 / fps))
+
     def rotate_icon(self, angle_increment):
         if self.result_pixmap is None:
             return
@@ -278,8 +286,9 @@ class MediaYawn(BaseYawn):
 
         self.icon_timer.start()
 
-    def update_content(self):
-        self.restart_timer()
+    def update_content(self, restart_timer=True):
+        if restart_timer:
+            self.restart_timer()
         self.update_icon()
 
         layout_remaining_width = self.calculate_text_container_width(

@@ -37,6 +37,7 @@ You can read more about how Yawns work in the [wiki](https://github.com/ikz87/ya
 - Full control of per-yawn QSS (kinda like CSS)
 - Scripting via an external command set in configs
 - Completely different yawns (notification windows) based on notification hints
+- Live reload: config and QSS changes apply without restarting (also on `SIGHUP`)
   
 
 # Examples

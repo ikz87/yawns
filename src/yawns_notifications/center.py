@@ -3,6 +3,8 @@ from PyQt6.QtWidgets import QVBoxLayout, QSizePolicy
 from yawns_notifications.base import BaseYawn
 
 class CenterYawn(BaseYawn):
+    section_name = "center"
+
     def __init__(
         self,
         app,
@@ -63,6 +65,11 @@ class CenterYawn(BaseYawn):
             _clone_for_screen=screen,
             _primary=self,
         )
+
+    def apply_config(self):
+        super().apply_config()
+        self.main_widget.setMinimumWidth(int(self.config.get("width", 220)))
+        self.main_widget.setMaximumHeight(int(self.config.get("height", 220)))
 
     def update_position(self):
         # CenterYawn doesn't need complex mirror logic, just center on target screen

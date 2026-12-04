@@ -24,6 +24,9 @@ class BaseYawn(QWidget):
 
     yawn_activated = pyqtSignal(int)
 
+    # Name of the config section this yawn reads its settings from.
+    section_name = None
+
     # Corner and Media yawns pause their close timer while the pointer is over
     # them. Center yawns keep their timer running.
     pause_timer_on_hover = False
@@ -150,6 +153,44 @@ class BaseYawn(QWidget):
         for clone in self.clones:
             clone.close()
         self.clones.clear()
+
+    def reload(self):
+        """
+        Re-apply the config and stylesheet to a live yawn.
+
+        The config is updated in place by the app, but the references kept by
+        the yawn (section proxy and general section) are refreshed here in
+        case a section was added after startup. The content is then laid out
+        again; the close timer is left untouched so saving the config doesn't
+        extend the life of open notifications.
+        """
+        self._refresh_config_refs()
+        self.apply_config()
+        self.update_content(restart_timer=False)
+        # Center and Media yawns don't run the size adjustment from their
+        # update_content(), and a stylesheet change can change their size.
+        self.adjust_size()
+        self.update_position()
+        self.next_update_position()
+
+    def _refresh_config_refs(self):
+        config = self.app.config
+        if self.section_name and self.section_name in config:
+            self.config = config[self.section_name]
+        self.general_config = config["general"] if "general" in config else {}
+
+    def apply_config(self):
+        """
+        Re-apply values that are otherwise only read when the yawn is created.
+        Subclasses extend this after calling super().
+        """
+        if self.is_clone:
+            return
+        # Follow monitor changes (e.g. "primary" -> "all" and back).
+        if self._should_clone():
+            self._spawn_clones()
+        elif self.clones:
+            self._close_clones()
 
     def setup_widgets(self):
         """
@@ -562,11 +603,12 @@ class BaseYawn(QWidget):
             - (total_horizontal_icon_margin if self.icon_size else 0)
         )
 
-    def update_content(self):
+    def update_content(self, restart_timer=True):
         """
         Update the content of the yawn using its info_dict
         """
-        self.restart_timer()
+        if restart_timer:
+            self.restart_timer()
         self.update_icon()
         self.update_text()
         self.update_bar()

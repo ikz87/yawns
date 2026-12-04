@@ -10,7 +10,14 @@ import asyncio
 import setproctitle
 from pathlib import Path
 
-from PyQt6.QtCore import QThread, pyqtSignal, QTimer, Qt
+from PyQt6.QtCore import (
+    QThread,
+    pyqtSignal,
+    QTimer,
+    Qt,
+    QObject,
+    QFileSystemWatcher,
+)
 from PyQt6.QtWidgets import QApplication
 from dbus_next.constants import MessageType
 from dbus_next.aio import MessageBus
@@ -154,14 +161,104 @@ def load_stylesheet(style_path):
     )
 
 
+def merge_config(target, source):
+    """
+    Copy the values from `source` into `target` in place.
+
+    Live yawns hold SectionProxy objects that reference `target`, so updating
+    the parser in place lets them see the new values without being rebuilt.
+    Sections are never removed: if a section disappears while the file is
+    being edited, the yawns using it keep working until the next restart.
+    Keys that were deleted from the file are removed from the section.
+    """
+    for section in source.sections():
+        if not target.has_section(section):
+            target.add_section(section)
+        for key, value in source.items(section):
+            target.set(section, key, value)
+        for key in list(target.options(section)):
+            if not source.has_option(section, key):
+                target.remove_option(section, key)
+
+
+class ConfigWatcher(QObject):
+    """
+    Watch a set of files and call `callback` when any of them changes.
+
+    QFileSystemWatcher stops watching a path when an editor saves atomically
+    (write a temp file, then rename it over the original), so the parent
+    directories are watched as well and paths are re-added on every event.
+    A small debounce coalesces the burst of events produced by a single save,
+    and the file state is compared before reloading so unrelated activity in
+    the same directory (e.g. editor swap files) doesn't trigger a reload.
+    """
+
+    def __init__(self, paths, callback, parent=None):
+        super().__init__(parent)
+        self._paths = [str(path) for path in paths]
+        self._callback = callback
+        self._last_state = self._snapshot()
+
+        self._watcher = QFileSystemWatcher(self)
+        self._watcher.fileChanged.connect(self._schedule)
+        self._watcher.directoryChanged.connect(self._schedule)
+
+        self._debounce = QTimer(self)
+        self._debounce.setSingleShot(True)
+        self._debounce.setInterval(200)
+        self._debounce.timeout.connect(self._reload_if_changed)
+
+        self._sync_watches()
+
+    def _snapshot(self):
+        state = {}
+        for path in self._paths:
+            try:
+                stat = os.stat(path)
+                state[path] = (stat.st_mtime_ns, stat.st_size)
+            except OSError:
+                state[path] = None
+        return state
+
+    def _sync_watches(self):
+        for path in self._paths:
+            # addPath() is a no-op when the path is already watched, so this
+            # also re-adds files that editors replaced with an atomic rename.
+            if os.path.isfile(path):
+                self._watcher.addPath(path)
+            directory = os.path.dirname(os.path.abspath(path))
+            if os.path.isdir(directory):
+                self._watcher.addPath(directory)
+
+    def _schedule(self, _path):
+        self._sync_watches()
+        self._debounce.start()
+
+    def _reload_if_changed(self):
+        state = self._snapshot()
+        changed = {
+            path for path in state if state[path] != self._last_state.get(path)
+        }
+        if not changed:
+            return
+        self._last_state = state
+        try:
+            self._callback(changed)
+        except Exception as e:
+            print(f"Error reloading: {e}")
+
+
 class YawnsApp(QApplication):
     request_notification_closing = pyqtSignal(int, int, str)
     request_notification_action = pyqtSignal(int, str, str)
 
-    def __init__(self, appname, display_info, config, style_path):
+    def __init__(self, appname, display_info, config, config_path, style_path):
         super().__init__(appname)
         self.display_info = display_info
         self.config = config
+        self.config_path = config_path
+        self.style_path = style_path
+        self._reload_requested = False
 
         # Load stylesheet
         try:
@@ -178,6 +275,87 @@ class YawnsApp(QApplication):
             "MediaYawn": [],
         }
         self.fullscreen_detected = False
+
+    def _reload_config(self):
+        """Re-read the config file. Returns True if the parser was updated."""
+        try:
+            fresh = configparser.ConfigParser()
+            fresh.read(self.config_path)
+            merge_config(self.config, fresh)
+        except Exception as e:
+            print(f"Error reloading configuration: {e}")
+            return False
+        print("Configuration reloaded.")
+        return True
+
+    def _reload_stylesheet(self):
+        """Re-read the stylesheet. Returns True if it was applied."""
+        try:
+            stylesheet = load_stylesheet(self.style_path)
+        except Exception as e:
+            print(f"Error reloading stylesheet: {e}")
+            return False
+        self.stylesheet = stylesheet
+        self.setStyleSheet(stylesheet)
+        print("Stylesheet reloaded.")
+        return True
+
+    def reload_config(self):
+        """Re-read the config file and let live yawns pick up the changes."""
+        if self._reload_config():
+            self.refresh_yawns()
+
+    def reload_stylesheet(self):
+        """Re-read the stylesheet and re-apply it to the running app."""
+        if self._reload_stylesheet():
+            self.refresh_yawns()
+
+    def reload_all(self, changed_paths=None):
+        """Reload the changed files (or both) and re-layout the live yawns."""
+        reload_config = changed_paths is None or self.config_path in changed_paths
+        reload_style = changed_paths is None or self.style_path in changed_paths
+        changed = False
+        if reload_config:
+            changed = self._reload_config() or changed
+        if reload_style:
+            changed = self._reload_stylesheet() or changed
+        if changed:
+            self.refresh_yawns()
+
+    def refresh_yawns(self):
+        """
+        Re-apply config- and stylesheet-driven layout to every live yawn.
+
+        Existing yawns are updated in place instead of being recreated so
+        they keep their timers, hover state and notification contents.
+        """
+        for yawns in self.yawn_arrays.values():
+            for yawn in list(yawns):
+                self._reload_yawn(yawn)
+                for clone in list(yawn.clones):
+                    self._reload_yawn(clone)
+        # A changed fs_urgency can affect yawns that are already open.
+        try:
+            self.handle_fullscreen_change(self.fullscreen_detected)
+        except Exception as e:
+            print(f"Error re-applying fullscreen visibility: {e}")
+
+    @staticmethod
+    def _reload_yawn(yawn):
+        # A bad value in the config shouldn't take the daemon down.
+        try:
+            yawn.reload()
+        except Exception as e:
+            print(f"Error reloading {yawn.yawn_class}: {e}")
+
+    def request_reload(self):
+        self._reload_requested = True
+
+    def poll_signals(self):
+        """Handle reloads requested from a signal handler (e.g. SIGHUP)."""
+        if self._reload_requested:
+            self._reload_requested = False
+            self.reload_all()
 
     def handle_fullscreen_change(self, fullscreen):
         """
@@ -416,7 +594,7 @@ def load_config(args):
 
     config = configparser.ConfigParser()
     config.read(config_path)
-    return config, style_path
+    return config, config_path, style_path
 
 
 def detect_display_server():
@@ -443,12 +621,14 @@ if __name__ == "__main__":
         sys.exit(1)
 
     args = parse_args()
-    config, style_path = load_config(args)
+    config, config_path, style_path = load_config(args)
     server_type = detect_display_server()
 
     # Initialize the app and the display-server backend
     fullscreen_monitor = None
-    app = YawnsApp(["yawns"], {"display_server": server_type}, config, style_path)
+    app = YawnsApp(
+        ["yawns"], {"display_server": server_type}, config, config_path, style_path
+    )
 
     if app.platformName() == "wayland":
         from backends import Wayland as wayland_backend
@@ -481,10 +661,15 @@ if __name__ == "__main__":
     manager_thread.notification_closed.connect(app.close_notification)
     manager_thread.start()
 
+    # Reload the config and stylesheet when they change on disk, and on
+    # SIGHUP (the usual convention for daemons).
+    watcher = ConfigWatcher([config_path, style_path], app.reload_all, parent=app)
+    signal.signal(signal.SIGHUP, lambda *_: app.request_reload())
+
     # Handle Ctrl+C
     signal.signal(signal.SIGINT, lambda *_: handle_sigint(manager_thread, app))
     timer = QTimer()
-    timer.timeout.connect(lambda: None)  # Allow event loop to process signals
+    timer.timeout.connect(app.poll_signals)  # Also lets Python run signal handlers
     timer.start(100)
 
     try:
